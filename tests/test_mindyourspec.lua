@@ -6,6 +6,7 @@ local mockClass = "PALADIN"
 local mockTalentPoints = { 0, 0, 31 } -- Retribution
 local mockPlayerName = "Testpal"
 local mockRealmName = "Forever"
+local mockToday = "2026-12-21"
 local mockEventHandler = nil
 local createdFrames = {}
 
@@ -32,6 +33,10 @@ end
 
 function GetRealmName()
     return mockRealmName
+end
+
+function date()
+    return mockToday
 end
 
 function IsInGroup()
@@ -290,4 +295,42 @@ assert(banner.shown and banner.alpha < 1 and banner.alpha > 0, "Expected banner 
 banner.scripts["OnUpdate"](banner, 1.0)
 assert(not banner.shown and banner.alpha == 1, "Expected banner hidden and alpha reset after fade")
 
-print("ALL TESTS PASSED (27 specs verified across 9 classes + banner/mute/slash/fade)")
+-- 14. Snooze-today button ("Do not show again today")
+assert(banner.snoozeBtn and banner.snoozeBtn.text == "Do not show again today", "Missing snooze button")
+assert(not ns.IsSnoozedToday(), "Should not start snoozed today")
+banner:Show()
+banner.snoozeBtn.scripts["OnClick"]()
+assert(not banner.shown, "Expected banner to hide after clicking snooze button")
+assert(ns.IsSnoozedToday(), "Expected character to be snoozed today")
+
+-- Automatic triggers stay silent while snoozed
+messages = {}
+mockInGroup = true
+mockEventHandler(nil, "GROUP_ROSTER_UPDATE")
+assert(#messages == 0 and not banner.shown, "Group join should stay silent while snoozed today")
+
+mockTalentPoints = { 0, 31, 0 }
+mockEventHandler(nil, "PLAYER_TALENT_UPDATE")
+assert(#messages == 0 and not banner.shown, "Spec swap should stay silent while snoozed today")
+
+-- Alt character is not snoozed
+mockPlayerName = "Altpal"
+assert(not ns.IsSnoozedToday(), "Snooze must be scoped per character")
+mockPlayerName = "Testpal"
+
+-- Manual /mys solo still works while snoozed
+messages = {}
+ns.HandleSlash("solo")
+assert(#messages >= 2 and banner.shown, "Manual /mys solo should still show while snoozed")
+
+-- Next calendar day automatically clears snooze
+mockToday = "2026-12-22"
+assert(not ns.IsSnoozedToday(), "Snooze should expire on the next day")
+
+-- /mys unmute clears active snooze
+ns.SetSnoozedToday(true)
+assert(ns.IsSnoozedToday(), "Expected snooze set before unmute")
+ns.HandleSlash("unmute")
+assert(not ns.IsSnoozedToday(), "/mys unmute should clear today's snooze")
+
+print("ALL TESTS PASSED (27 specs verified across 9 classes + banner/mute/snooze/slash/fade)")

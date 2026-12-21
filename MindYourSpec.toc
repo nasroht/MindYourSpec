@@ -2,7 +2,7 @@
 ## Title: MindYourSpec
 ## Notes: Spec-aware Solo & Group reminders on login, spec swap, and group join for all 9 classes / 27 specs in WoW: Forever (/mys)
 ## Author: nasroht
-## Version: 1.0.1
+## Version: 1.0.2
 ## SavedVariables: MindYourSpecDB
 
 HintsData.lua

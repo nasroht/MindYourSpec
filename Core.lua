@@ -11,6 +11,7 @@ local DEFAULT_DB = {
     position = nil, -- { point, relativePoint, x, y }
     custom = {},    -- custom[classFile][specName][mode] = "text"
     muted = {},     -- muted[charKey][specName] = true
+    snoozedToday = {}, -- snoozedToday[charKey] = "YYYY-MM-DD"
 }
 
 local state = {
@@ -53,12 +54,40 @@ local function getCharacterKey()
     return name .. "-" .. realm
 end
 
+local function getTodayKey()
+    if type(date) == "function" then
+        return date("%Y-%m-%d")
+    end
+    return os.date("%Y-%m-%d")
+end
+
+local function isSnoozedToday()
+    if not MindYourSpecDB or type(MindYourSpecDB.snoozedToday) ~= "table" then
+        return false
+    end
+    return MindYourSpecDB.snoozedToday[getCharacterKey()] == getTodayKey()
+end
+
+local function setSnoozedToday(snoozed)
+    initDB()
+    local charKey = getCharacterKey()
+    if snoozed then
+        MindYourSpecDB.snoozedToday[charKey] = getTodayKey()
+    else
+        MindYourSpecDB.snoozedToday[charKey] = nil
+    end
+end
+
 local function isSpecMuted(specName)
     if not MindYourSpecDB or type(MindYourSpecDB.muted) ~= "table" then
         return false
     end
     local charMuted = MindYourSpecDB.muted[getCharacterKey()]
     return (type(charMuted) == "table" and charMuted[specName]) and true or false
+end
+
+local function shouldSuppressAuto(specName)
+    return isSnoozedToday() or isSpecMuted(specName)
 end
 
 local function setSpecMuted(specName, muted)
@@ -162,7 +191,7 @@ local function createBanner()
     if bannerFrame then return bannerFrame end
 
     local f = CreateFrame("Frame", "MindYourSpecBanner", UIParent, "BackdropTemplate")
-    f:SetSize(480, 96)
+    f:SetSize(520, 96)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -224,16 +253,35 @@ local function createBanner()
     close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
     close:SetScript("OnClick", function() f:Hide() end)
 
+    local snoozeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    snoozeBtn:SetSize(180, 22)
+    snoozeBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
+    if type(snoozeBtn.SetText) == "function" then
+        snoozeBtn:SetText("Do not show again today")
+    end
+    if type(snoozeBtn.GetTextWidth) == "function" then
+        local w = snoozeBtn:GetTextWidth()
+        if type(w) == "number" and w > 0 then
+            snoozeBtn:SetSize(math.max(150, math.min(240, w + 24)), 22)
+        end
+    end
+    snoozeBtn:SetScript("OnClick", function()
+        setSnoozedToday(true)
+        printMsg("Snoozed automatic reminders for today on this character. Re-enable with /mys unmute.")
+        f:Hide()
+    end)
+    f.snoozeBtn = snoozeBtn
+
     local muteBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    muteBtn:SetSize(310, 22)
-    muteBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
+    muteBtn:SetSize(300, 22)
+    muteBtn:SetPoint("LEFT", snoozeBtn, "RIGHT", 8, 0)
     if type(muteBtn.SetText) == "function" then
         muteBtn:SetText("Do not show for this spec and character again")
     end
     if type(muteBtn.GetTextWidth) == "function" then
         local w = muteBtn:GetTextWidth()
         if type(w) == "number" and w > 0 then
-            muteBtn:SetSize(math.max(220, math.min(456, w + 24)), 22)
+            muteBtn:SetSize(math.max(220, math.min(340, w + 24)), 22)
         end
     end
     muteBtn:SetScript("OnClick", function()
@@ -384,6 +432,7 @@ local function handleSlash(input)
         MindYourSpecDB.banner = not MindYourSpecDB.banner
         printMsg("Popup banner: " .. (MindYourSpecDB.banner and "ON" or "OFF"))
     elseif cmd == "unmute" then
+        setSnoozedToday(false)
         if rest:lower() == "all" then
             MindYourSpecDB.muted[getCharacterKey()] = nil
             printMsg("Re-enabled automatic reminders for all specs on this character.")
@@ -422,6 +471,8 @@ ns.ShowHint = showHint
 ns.HandleSlash = handleSlash
 ns.IsSpecMuted = isSpecMuted
 ns.SetSpecMuted = setSpecMuted
+ns.IsSnoozedToday = isSnoozedToday
+ns.SetSnoozedToday = setSnoozedToday
 
 -- Event frame
 local events = CreateFrame("Frame", "MindYourSpecEvents")
@@ -447,7 +498,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
                 local specName = getActiveSpec(classFile)
                 state.lastSpecKey = classFile .. ":" .. specName
                 state.wasInGroup = isPlayerInGroup()
-                if not isSpecMuted(specName) then
+                if not shouldSuppressAuto(specName) then
                     showHint(state.wasInGroup and "group" or "solo")
                 end
             end)
@@ -456,7 +507,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         if not state.lastLoginShown then return end
         local inGroup = isPlayerInGroup()
         local specName = getActiveSpec(getPlayerClass())
-        if not isSpecMuted(specName) then
+        if not shouldSuppressAuto(specName) then
             if inGroup and not state.wasInGroup then
                 showHint("group")
             elseif (not inGroup) and state.wasInGroup and MindYourSpecDB and MindYourSpecDB.notifyOnLeaveGroup then
@@ -471,7 +522,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         local key = classFile .. ":" .. specName
         if state.lastSpecKey and key ~= state.lastSpecKey then
             state.lastSpecKey = key
-            if not isSpecMuted(specName) then
+            if not shouldSuppressAuto(specName) then
                 showHint(isPlayerInGroup() and "group" or "solo")
             end
         else

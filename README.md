@@ -20,7 +20,7 @@ Covers **all 9 classes / 27 specializations** (plus pre-talent `General` levelin
 
 ## Display
 * **Chat output** — compact, class-colored reminder.
-* **Popup banner** — movable, auto-fading frame (drag with Left-Click to reposition, Right-Click or `X` to dismiss). Position is saved between sessions. Includes a **"Do not show for this spec and character again"** button to mute automatic reminders per character and spec.
+* **Popup banner** — movable, auto-fading frame (drag with Left-Click to reposition, Right-Click or `X` to dismiss). Position is saved between sessions. Includes **"Do not show again today"** (daily snooze per character) and **"Do not show for this spec and character again"** buttons.
 * Both outputs can be toggled independently.
 
 ## Slash Commands (`/mys` or `/mindyourspec`)
