@@ -20,7 +20,7 @@ Covers **all 9 classes / 27 specializations** (plus pre-talent `General` levelin
 
 ## Display
 * **Chat output** — compact, class-colored reminder.
-* **Popup banner** — movable, auto-fading frame (drag with Left-Click to reposition, Right-Click or `X` to dismiss). Position is saved between sessions.
+* **Popup banner** — movable, auto-fading frame (drag with Left-Click to reposition, Right-Click or `X` to dismiss). Position is saved between sessions. Includes a **"Do not show for this spec and character again"** button to mute automatic reminders per character and spec.
 * Both outputs can be toggled independently.
 
 ## Slash Commands (`/mys` or `/mindyourspec`)
@@ -29,11 +29,12 @@ Covers **all 9 classes / 27 specializations** (plus pre-talent `General` levelin
 | `/mys` | Re-show the hint for your current spec & mode |
 | `/mys solo` | Preview your current spec's **Solo** hint |
 | `/mys group` | Preview your current spec's **Group** hint |
-| `/mys all` | Show both **Solo** and **Group** hints |
+| `/mys all` | Show both **Solo** and **Group** hints in chat and in a single combined banner |
 | `/mys set solo <text>` | Save a custom **Solo** hint for your current `Class + Spec` |
 | `/mys set group <text>` | Save a custom **Group** hint for your current `Class + Spec` |
 | `/mys reset` | Reset your current spec back to the default hints |
 | `/mys reset all` | Clear all custom overrides |
+| `/mys unmute [all]` | Re-enable muted automatic reminders for the current spec (or all specs) on this character |
 | `/mys chat` | Toggle chat output on/off |
 | `/mys banner` | Toggle popup banner on/off |
 | `/mys leave` | Toggle showing the **Solo** hint when leaving a group |
@@ -53,3 +54,6 @@ lua tests\test_mindyourspec.lua .
 
 ## Notes & References
 Default hints are short, original one-line summaries of general gameplay mechanics and spell priorities (no verbatim guide prose copied), cross-checked against public **WoW: Forever** class resources on [Icy Veins](https://www.icy-veins.com) and [Method.gg](https://www.method.gg/guides/wow-forever). Every hint can be customized in-game via `/mys set`.
+
+## License
+Released under the [MIT License](LICENSE).
