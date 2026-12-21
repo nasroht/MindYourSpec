@@ -123,7 +123,6 @@ end
 -- Build movable, click-to-dismiss, auto-fading banner frame.
 local bannerFrame = nil
 local hideTimer = 0
-local isFading = false
 
 local function createBanner()
     if bannerFrame then return bannerFrame end
@@ -201,9 +200,7 @@ local function createBanner()
             if alpha <= 0 then
                 self:Hide()
                 self:SetAlpha(1)
-                isFading = false
             else
-                isFading = true
                 self:SetAlpha(alpha)
             end
         end
@@ -214,7 +211,20 @@ local function createBanner()
     return f
 end
 
-local function showHint(mode, reason)
+local function displayBanner(header, bodyText)
+    if MindYourSpecDB.banner and type(CreateFrame) == "function" then
+        local f = createBanner()
+        f.title:SetText(header)
+        f.body:SetText(bodyText)
+        local textHeight = f.body:GetStringHeight() or 32
+        f:SetHeight(math.max(78, math.min(260, textHeight + 50)))
+        hideTimer = 0
+        f:SetAlpha(1)
+        f:Show()
+    end
+end
+
+local function showHint(mode)
     initDB()
     local classFile = getPlayerClass()
     local specName = getActiveSpec(classFile)
@@ -231,19 +241,34 @@ local function showHint(mode, reason)
         DEFAULT_CHAT_FRAME:AddMessage("  " .. hintText)
     end
 
-    if MindYourSpecDB.banner and type(CreateFrame) == "function" then
-        local f = createBanner()
-        f.title:SetText(header)
-        f.body:SetText(hintText)
-        local textHeight = f.body:GetStringHeight() or 32
-        f:SetHeight(math.max(78, math.min(200, textHeight + 50)))
-        hideTimer = 0
-        isFading = false
-        f:SetAlpha(1)
-        f:Show()
-    end
+    displayBanner(header, hintText)
 
     return specName, mode, hintText
+end
+
+local function showAllHints()
+    initDB()
+    local classFile = getPlayerClass()
+    local specName = getActiveSpec(classFile)
+    local hex = ns.ClassColors[classFile] or "FFFFFF"
+
+    local soloText, soloCustom = getHint(classFile, specName, "solo")
+    local groupText, groupCustom = getHint(classFile, specName, "group")
+    local soloTag = soloCustom and " |cff88ff88(custom)|r" or ""
+    local groupTag = groupCustom and " |cff88ff88(custom)|r" or ""
+
+    if MindYourSpecDB.chat then
+        DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00ccff[MindYourSpec]|r |cff%s%s|r — Solo: Remember this:%s", hex, specName, soloTag))
+        DEFAULT_CHAT_FRAME:AddMessage("  " .. soloText)
+        DEFAULT_CHAT_FRAME:AddMessage(string.format("|cff00ccff[MindYourSpec]|r |cff%s%s|r — Group: Remember this:%s", hex, specName, groupTag))
+        DEFAULT_CHAT_FRAME:AddMessage("  " .. groupText)
+    end
+
+    local header = string.format("|cff%s%s|r — Solo & Group:", hex, specName)
+    local body = string.format("|cffffd100Solo%s:|r %s\n\n|cffffd100Group%s:|r %s", soloTag, soloText, groupTag, groupText)
+    displayBanner(header, body)
+
+    return specName, soloText, groupText
 end
 
 -- Simple delayed call helper compatible with Classic/Forever clients
@@ -267,14 +292,13 @@ local function handleSlash(input)
     cmd = cmd and cmd:lower() or ""
 
     if cmd == "" or cmd == "show" then
-        showHint(isPlayerInGroup() and "group" or "solo", "manual")
+        showHint(isPlayerInGroup() and "group" or "solo")
     elseif cmd == "solo" then
-        showHint("solo", "manual")
+        showHint("solo")
     elseif cmd == "group" then
-        showHint("group", "manual")
+        showHint("group")
     elseif cmd == "all" then
-        showHint("solo", "manual")
-        showHint("group", "manual")
+        showAllHints()
     elseif cmd == "set" then
         local mode, text = rest:match("^(%S+)%s+(.+)$")
         mode = mode and mode:lower() or ""
@@ -288,7 +312,7 @@ local function handleSlash(input)
         local s = ensureTable(c, specName)
         s[mode] = text
         printMsg(string.format("Saved custom %s hint for %s (%s).", mode, specName, classFile))
-        showHint(mode, "set")
+        showHint(mode)
     elseif cmd == "reset" then
         if rest:lower() == "all" then
             MindYourSpecDB.custom = {}
@@ -359,16 +383,16 @@ events:SetScript("OnEvent", function(self, event, arg1)
                 local specName = getActiveSpec(classFile)
                 state.lastSpecKey = classFile .. ":" .. specName
                 state.wasInGroup = isPlayerInGroup()
-                showHint(state.wasInGroup and "group" or "solo", "login")
+                showHint(state.wasInGroup and "group" or "solo")
             end)
         end
     elseif event == "GROUP_ROSTER_UPDATE" then
         if not state.lastLoginShown then return end
         local inGroup = isPlayerInGroup()
         if inGroup and not state.wasInGroup then
-            showHint("group", "group_join")
+            showHint("group")
         elseif (not inGroup) and state.wasInGroup and MindYourSpecDB and MindYourSpecDB.notifyOnLeaveGroup then
-            showHint("solo", "group_leave")
+            showHint("solo")
         end
         state.wasInGroup = inGroup
     elseif event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
@@ -378,7 +402,7 @@ events:SetScript("OnEvent", function(self, event, arg1)
         local key = classFile .. ":" .. specName
         if state.lastSpecKey and key ~= state.lastSpecKey then
             state.lastSpecKey = key
-            showHint(isPlayerInGroup() and "group" or "solo", "spec_swap")
+            showHint(isPlayerInGroup() and "group" or "solo")
         else
             state.lastSpecKey = key
         end
