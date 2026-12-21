@@ -149,6 +149,10 @@ local function formatModeLabel(mode)
     return (mode == "group") and "Group" or "Solo"
 end
 
+local function printMsg(msg)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[MindYourSpec]|r " .. msg)
+end
+
 -- Build movable, click-to-dismiss, auto-fading banner frame.
 local bannerFrame = nil
 local hideTimer = 0
@@ -330,10 +334,6 @@ local function afterDelay(seconds, fn)
     else
         fn()
     end
-end
-
-local function printMsg(msg)
-    DEFAULT_CHAT_FRAME:AddMessage("|cff00ccff[MindYourSpec]|r " .. msg)
 end
 
 -- Slash commands

@@ -1,0 +1,61 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    name: Lua Syntax & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+
+      - name: Syntax check addon and test files
+        run: luac5.1 -p HintsData.lua Core.lua tests/test_mindyourspec.lua
+
+      - name: Run unit test suite
+        run: lua5.1 tests/test_mindyourspec.lua .
+
+  release:
+    name: Package & Attach Release Asset
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build addon zip
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          STAGE="dist/MindYourSpec"
+          mkdir -p "$STAGE"
+          cp MindYourSpec.toc HintsData.lua Core.lua LICENSE README.md "$STAGE/"
+          (cd dist && zip -r "../MindYourSpec-${VERSION}.zip" MindYourSpec)
+          ls -lh "MindYourSpec-${VERSION}.zip"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ZIP="MindYourSpec-${VERSION}.zip"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$ZIP" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$ZIP" \
+              --title "MindYourSpec ${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi

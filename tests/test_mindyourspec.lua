@@ -4,7 +4,10 @@ local messages = {}
 local mockInGroup = false
 local mockClass = "PALADIN"
 local mockTalentPoints = { 0, 0, 31 } -- Retribution
+local mockPlayerName = "Testpal"
+local mockRealmName = "Forever"
 local mockEventHandler = nil
+local createdFrames = {}
 
 -- Minimal WoW API mocks
 UIParent = {}
@@ -23,6 +26,14 @@ function UnitClass()
     return mockClass:sub(1, 1) .. mockClass:sub(2):lower(), mockClass
 end
 
+function UnitName()
+    return mockPlayerName
+end
+
+function GetRealmName()
+    return mockRealmName
+end
+
 function IsInGroup()
     return mockInGroup
 end
@@ -35,19 +46,27 @@ function GetTalentTabInfo(i)
     return "Tab" .. i, "", mockTalentPoints[i] or 0
 end
 
-local function makeMockFrame()
+local function makeMockFrame(frameType, name)
     local f = {
+        frameType = frameType,
+        name = name,
         scripts = {},
         shown = false,
+        showCount = 0,
         alpha = 1,
         height = 80,
+        width = 0,
+        text = "",
         title = { SetText = function(self, t) self.text = t end },
         body = {
             SetText = function(self, t) self.text = t end,
             GetStringHeight = function() return 40 end,
         },
     }
-    function f:SetSize() end
+    function f:SetSize(w, h)
+        self.width = w
+        self.height = h
+    end
     function f:SetHeight(h) self.height = h end
     function f:SetMovable() end
     function f:EnableMouse() end
@@ -58,8 +77,17 @@ local function makeMockFrame()
     function f:SetBackdropColor() end
     function f:SetBackdropBorderColor() end
     function f:SetPoint() end
+    function f:GetPoint() return "TOP", UIParent, "TOP", 0, -120 end
+    function f:StartMoving() end
+    function f:StopMovingOrSizing() end
     function f:SetAlpha(a) self.alpha = a end
-    function f:Show() self.shown = true end
+    function f:GetAlpha() return self.alpha end
+    function f:SetText(t) self.text = t end
+    function f:GetTextWidth() return #(self.text or "") * 6 end
+    function f:Show()
+        self.shown = true
+        self.showCount = self.showCount + 1
+    end
     function f:Hide() self.shown = false end
     function f:IsShown() return self.shown end
     function f:CreateFontString()
@@ -77,11 +105,21 @@ local function makeMockFrame()
         self.scripts[ev] = fn
         if ev == "OnEvent" then mockEventHandler = fn end
     end
+    table.insert(createdFrames, f)
     return f
 end
 
-function CreateFrame()
-    return makeMockFrame()
+function CreateFrame(frameType, name)
+    return makeMockFrame(frameType, name)
+end
+
+local function getBanner()
+    for _, f in ipairs(createdFrames) do
+        if f.name == "MindYourSpecBanner" then
+            return f
+        end
+    end
+    return nil
 end
 
 -- Load addon files sharing namespace table
@@ -121,6 +159,11 @@ mockEventHandler(nil, "PLAYER_ENTERING_WORLD")
 assert(#messages >= 2, "Expected login message")
 assert(messages[1]:find("Retribution") and messages[1]:find("Solo"), "Expected Retribution Solo on login, got: " .. messages[1])
 
+local banner = assert(getBanner(), "Expected MindYourSpecBanner frame to be created")
+assert(banner.shown, "Expected banner to be shown on login")
+assert(banner.muteBtn, "Expected mute button on banner")
+assert(banner.muteBtn.text == "Do not show for this spec and character again", "Unexpected mute button text")
+
 -- 3. Simulate joining a group (solo -> group)
 messages = {}
 mockInGroup = true
@@ -147,9 +190,104 @@ ns.HandleSlash("set solo Remember Righteous Fury OFF!")
 local text, isCustom = ns.GetHint("PALADIN", "Protection", "solo")
 assert(isCustom and text == "Remember Righteous Fury OFF!", "Custom override failed")
 
--- 7. Reset custom override via /mys reset
+-- 7. Reset custom override via /mys reset and /mys reset all
 ns.HandleSlash("reset")
 local _, isCustomAfter = ns.GetHint("PALADIN", "Protection", "solo")
 assert(not isCustomAfter, "Reset failed")
 
-print("ALL TESTS PASSED (" .. specCount .. " specs verified across 9 classes)")
+ns.HandleSlash("set group Test group override")
+ns.HandleSlash("reset all")
+local _, isCustomAllAfter = ns.GetHint("PALADIN", "Protection", "group")
+assert(not isCustomAllAfter, "Reset all failed")
+
+-- 8. General fallback when 0 talent points spent
+mockTalentPoints = { 0, 0, 0 }
+local genSpec = ns.GetActiveSpec("PALADIN")
+assert(genSpec == "General", "Expected General with 0 talent points, got: " .. tostring(genSpec))
+local genText, genCustom = ns.GetHint("PALADIN", "General", "solo")
+assert(not genCustom and genText == ns.DefaultHints.PALADIN.solo, "General fallback mismatch")
+
+-- 9. /mys all shows both Solo and Group in chat and in a single combined banner
+mockTalentPoints = { 0, 0, 31 } -- Retribution
+messages = {}
+local showsBefore = banner.showCount
+ns.HandleSlash("all")
+assert(banner.showCount == showsBefore + 1, "/mys all should update the banner once, not overwrite twice")
+assert(banner.body.text:find("Solo") and banner.body.text:find("Group"), "/mys all banner missing Solo or Group")
+assert(#messages == 4, "Expected 4 chat lines for /mys all, got " .. #messages)
+
+-- 10. Mute button mutes spec for current character only, manual still works, /mys unmute restores
+assert(not ns.IsSpecMuted("Retribution"), "Retribution should not start muted")
+banner.muteBtn.scripts["OnClick"]()
+assert(not banner.shown, "Expected banner to hide after clicking mute button")
+assert(ns.IsSpecMuted("Retribution"), "Expected Retribution to be muted after click")
+
+-- Automatic swap to muted spec stays silent
+mockTalentPoints = { 0, 31, 0 } -- Protection
+mockEventHandler(nil, "PLAYER_TALENT_UPDATE")
+messages = {}
+banner:Hide()
+mockTalentPoints = { 0, 0, 31 } -- back to muted Retribution
+mockEventHandler(nil, "PLAYER_TALENT_UPDATE")
+assert(#messages == 0, "Muted spec should not emit automatic chat alerts")
+assert(not banner.shown, "Muted spec should not show automatic banner")
+
+-- Alt character is NOT muted
+mockPlayerName = "Altpal"
+assert(not ns.IsSpecMuted("Retribution"), "Mute must be scoped per character")
+
+-- Back on original character, manual /mys solo still displays
+mockPlayerName = "Testpal"
+messages = {}
+ns.HandleSlash("solo")
+assert(#messages >= 2 and banner.shown, "Manual /mys solo should still show when muted")
+
+-- /mys unmute restores current spec; /mys unmute all clears all mutes on this character
+ns.HandleSlash("unmute")
+assert(not ns.IsSpecMuted("Retribution"), "/mys unmute failed")
+ns.SetSpecMuted("Retribution", true)
+ns.SetSpecMuted("Protection", true)
+ns.HandleSlash("unmute all")
+assert(not ns.IsSpecMuted("Retribution") and not ns.IsSpecMuted("Protection"), "/mys unmute all failed")
+
+-- 11. notifyOnLeaveGroup toggle (/mys leave)
+mockInGroup = true
+mockEventHandler(nil, "GROUP_ROSTER_UPDATE")
+messages = {}
+mockInGroup = false
+mockEventHandler(nil, "GROUP_ROSTER_UPDATE")
+assert(#messages == 0, "Should not notify on leave when disabled")
+
+ns.HandleSlash("leave")
+mockInGroup = true
+mockEventHandler(nil, "GROUP_ROSTER_UPDATE")
+messages = {}
+mockInGroup = false
+mockEventHandler(nil, "GROUP_ROSTER_UPDATE")
+assert(#messages >= 2 and messages[1]:find("Solo"), "Expected Solo hint on leave when enabled")
+ns.HandleSlash("leave") -- restore default off
+
+-- 12. Chat / banner toggles and help command
+ns.HandleSlash("chat")
+assert(MindYourSpecDB.chat == false, "Expected chat toggled OFF")
+ns.HandleSlash("chat")
+assert(MindYourSpecDB.chat == true, "Expected chat toggled ON")
+
+ns.HandleSlash("banner")
+assert(MindYourSpecDB.banner == false, "Expected banner toggled OFF")
+ns.HandleSlash("banner")
+assert(MindYourSpecDB.banner == true, "Expected banner toggled ON")
+
+messages = {}
+ns.HandleSlash("help")
+assert(#messages >= 5, "Expected help output")
+
+-- 13. Banner auto-fade and hide after bannerDuration
+ns.HandleSlash("solo")
+assert(banner.shown and banner.alpha == 1, "Expected visible opaque banner before fade")
+banner.scripts["OnUpdate"](banner, 8.5)
+assert(banner.shown and banner.alpha < 1 and banner.alpha > 0, "Expected banner fading at 8.5s")
+banner.scripts["OnUpdate"](banner, 1.0)
+assert(not banner.shown and banner.alpha == 1, "Expected banner hidden and alpha reset after fade")
+
+print("ALL TESTS PASSED (27 specs verified across 9 classes + banner/mute/slash/fade)")
