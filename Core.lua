@@ -10,6 +10,7 @@ local DEFAULT_DB = {
     notifyOnLeaveGroup = false,
     position = nil, -- { point, relativePoint, x, y }
     custom = {},    -- custom[classFile][specName][mode] = "text"
+    muted = {},     -- muted[charKey][specName] = true
 }
 
 local state = {
@@ -44,6 +45,34 @@ end
 local function getPlayerClass()
     local _, classFile = UnitClass("player")
     return classFile or "UNKNOWN"
+end
+
+local function getCharacterKey()
+    local name = (type(UnitName) == "function" and UnitName("player")) or "Unknown"
+    local realm = (type(GetRealmName) == "function" and GetRealmName()) or "Unknown"
+    return name .. "-" .. realm
+end
+
+local function isSpecMuted(specName)
+    if not MindYourSpecDB or type(MindYourSpecDB.muted) ~= "table" then
+        return false
+    end
+    local charMuted = MindYourSpecDB.muted[getCharacterKey()]
+    return (type(charMuted) == "table" and charMuted[specName]) and true or false
+end
+
+local function setSpecMuted(specName, muted)
+    initDB()
+    local charKey = getCharacterKey()
+    if muted then
+        local charMuted = ensureTable(MindYourSpecDB.muted, charKey)
+        charMuted[specName] = true
+    elseif type(MindYourSpecDB.muted[charKey]) == "table" then
+        MindYourSpecDB.muted[charKey][specName] = nil
+        if next(MindYourSpecDB.muted[charKey]) == nil then
+            MindYourSpecDB.muted[charKey] = nil
+        end
+    end
 end
 
 local function isPlayerInGroup()
@@ -123,6 +152,7 @@ end
 -- Build movable, click-to-dismiss, auto-fading banner frame.
 local bannerFrame = nil
 local hideTimer = 0
+local currentBannerSpec = nil
 
 local function createBanner()
     if bannerFrame then return bannerFrame end
@@ -190,6 +220,27 @@ local function createBanner()
     close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
     close:SetScript("OnClick", function() f:Hide() end)
 
+    local muteBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    muteBtn:SetSize(310, 22)
+    muteBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 12, 10)
+    if type(muteBtn.SetText) == "function" then
+        muteBtn:SetText("Do not show for this spec and character again")
+    end
+    if type(muteBtn.GetTextWidth) == "function" then
+        local w = muteBtn:GetTextWidth()
+        if type(w) == "number" and w > 0 then
+            muteBtn:SetSize(math.max(220, math.min(456, w + 24)), 22)
+        end
+    end
+    muteBtn:SetScript("OnClick", function()
+        if currentBannerSpec then
+            setSpecMuted(currentBannerSpec, true)
+            printMsg(string.format("Muted reminders for %s on this character. Re-enable with /mys unmute.", currentBannerSpec))
+        end
+        f:Hide()
+    end)
+    f.muteBtn = muteBtn
+
     f:SetScript("OnUpdate", function(self, elapsed)
         if not self:IsShown() then return end
         hideTimer = hideTimer + elapsed
@@ -211,13 +262,14 @@ local function createBanner()
     return f
 end
 
-local function displayBanner(header, bodyText)
+local function displayBanner(header, bodyText, specName)
     if MindYourSpecDB.banner and type(CreateFrame) == "function" then
         local f = createBanner()
+        currentBannerSpec = specName
         f.title:SetText(header)
         f.body:SetText(bodyText)
         local textHeight = f.body:GetStringHeight() or 32
-        f:SetHeight(math.max(78, math.min(260, textHeight + 50)))
+        f:SetHeight(math.max(106, math.min(290, textHeight + 80)))
         hideTimer = 0
         f:SetAlpha(1)
         f:Show()
@@ -241,7 +293,7 @@ local function showHint(mode)
         DEFAULT_CHAT_FRAME:AddMessage("  " .. hintText)
     end
 
-    displayBanner(header, hintText)
+    displayBanner(header, hintText, specName)
 
     return specName, mode, hintText
 end
@@ -266,7 +318,7 @@ local function showAllHints()
 
     local header = string.format("|cff%s%s|r — Solo & Group:", hex, specName)
     local body = string.format("|cffffd100Solo%s:|r %s\n\n|cffffd100Group%s:|r %s", soloTag, soloText, groupTag, groupText)
-    displayBanner(header, body)
+    displayBanner(header, body, specName)
 
     return specName, soloText, groupText
 end
@@ -331,6 +383,15 @@ local function handleSlash(input)
     elseif cmd == "banner" then
         MindYourSpecDB.banner = not MindYourSpecDB.banner
         printMsg("Popup banner: " .. (MindYourSpecDB.banner and "ON" or "OFF"))
+    elseif cmd == "unmute" then
+        if rest:lower() == "all" then
+            MindYourSpecDB.muted[getCharacterKey()] = nil
+            printMsg("Re-enabled automatic reminders for all specs on this character.")
+        else
+            local specName = getActiveSpec(getPlayerClass())
+            setSpecMuted(specName, false)
+            printMsg(string.format("Re-enabled automatic reminders for %s on this character.", specName))
+        end
     elseif cmd == "leave" then
         MindYourSpecDB.notifyOnLeaveGroup = not MindYourSpecDB.notifyOnLeaveGroup
         printMsg("Show Solo hint when leaving group: " .. (MindYourSpecDB.notifyOnLeaveGroup and "ON" or "OFF"))
@@ -341,6 +402,7 @@ local function handleSlash(input)
         printMsg("  /mys all          — Show both Solo and Group hints")
         printMsg("  /mys set solo|group <text> — Save custom hint for current spec")
         printMsg("  /mys reset [all]  — Reset current spec (or all) to defaults")
+        printMsg("  /mys unmute [all] — Re-enable muted reminders on this character")
         printMsg("  /mys chat         — Toggle chat output")
         printMsg("  /mys banner       — Toggle fading popup banner (drag to move, right-click to close)")
         printMsg("  /mys leave        — Toggle showing Solo hint when leaving a group")
@@ -358,6 +420,8 @@ ns.GetActiveSpec = getActiveSpec
 ns.GetHint = getHint
 ns.ShowHint = showHint
 ns.HandleSlash = handleSlash
+ns.IsSpecMuted = isSpecMuted
+ns.SetSpecMuted = setSpecMuted
 
 -- Event frame
 local events = CreateFrame("Frame", "MindYourSpecEvents")
@@ -383,16 +447,21 @@ events:SetScript("OnEvent", function(self, event, arg1)
                 local specName = getActiveSpec(classFile)
                 state.lastSpecKey = classFile .. ":" .. specName
                 state.wasInGroup = isPlayerInGroup()
-                showHint(state.wasInGroup and "group" or "solo")
+                if not isSpecMuted(specName) then
+                    showHint(state.wasInGroup and "group" or "solo")
+                end
             end)
         end
     elseif event == "GROUP_ROSTER_UPDATE" then
         if not state.lastLoginShown then return end
         local inGroup = isPlayerInGroup()
-        if inGroup and not state.wasInGroup then
-            showHint("group")
-        elseif (not inGroup) and state.wasInGroup and MindYourSpecDB and MindYourSpecDB.notifyOnLeaveGroup then
-            showHint("solo")
+        local specName = getActiveSpec(getPlayerClass())
+        if not isSpecMuted(specName) then
+            if inGroup and not state.wasInGroup then
+                showHint("group")
+            elseif (not inGroup) and state.wasInGroup and MindYourSpecDB and MindYourSpecDB.notifyOnLeaveGroup then
+                showHint("solo")
+            end
         end
         state.wasInGroup = inGroup
     elseif event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
@@ -402,7 +471,9 @@ events:SetScript("OnEvent", function(self, event, arg1)
         local key = classFile .. ":" .. specName
         if state.lastSpecKey and key ~= state.lastSpecKey then
             state.lastSpecKey = key
-            showHint(isPlayerInGroup() and "group" or "solo")
+            if not isSpecMuted(specName) then
+                showHint(isPlayerInGroup() and "group" or "solo")
+            end
         else
             state.lastSpecKey = key
         end
